@@ -329,7 +329,7 @@
 </div>
 </div>
 </div>
-</section><section class="module-section hidden" id="mod-superadmin"><section class="rounded-xl border border-blip-border bg-blip-panel p-4 space-y-3 text-white" hidden="" id="superadmin-panel"><h3 class="font-bold text-blip-gold">Super Admin — Seluruh Tim</h3><p class="text-xs text-gray-400">Akses lintas tim dan pengelolaan role anggota. Rekap cloud di bawah menampilkan laporan lintas tim.</p><button class="bg-blip-card border border-blip-border rounded p-2" id="superadmin-refresh" type="button">Muat pengguna &amp; tim</button><div class="text-xs space-y-2" id="superadmin-results"></div></section></section>
+</section><section class="module-section hidden" id="mod-superadmin"><section class="rounded-xl border border-blip-border bg-blip-panel p-4 space-y-3 text-white" hidden="" id="superadmin-panel"><h3 class="font-bold text-blip-gold">Super Admin — Seluruh Tim</h3><p class="text-xs text-gray-400">Akses lintas tim dan pengelolaan role anggota. Rekap cloud di bawah menampilkan laporan lintas tim.</p><button class="bg-blip-card border border-blip-border rounded p-2" id="superadmin-refresh" type="button">Muat pengguna &amp; tim</button><div class="text-xs space-y-2" id="superadmin-results"></div><section class="border border-red-700 rounded-xl p-4 space-y-3 mt-4"><h3 class="font-bold text-red-400">Danger Zone — Reset Data Management</h3><p class="text-sm text-gray-300">Seluruh tim. Backup dahulu. Hentikan input pada semua perangkat. Akun dan template tidak dihapus. Data lokal tidak ikut direset.</p><select id="reset-scope" class="bg-gray-800 text-white rounded p-2 w-full"><option value="all">Seluruh data kegiatan</option><option value="quick">Quick Report &amp; Collaboration</option><option value="daily">Daily Report Teknis</option><option value="doc">Arsip dokumen</option></select><button type="button" id="reset-preview" class="bg-gray-700 rounded p-2">Preview jumlah data</button><pre id="reset-counts" class="text-xs whitespace-pre-wrap"></pre><input id="reset-confirm" class="bg-gray-800 text-white rounded p-2 w-full" placeholder="Ketik RESET" autocomplete="off"><button type="button" id="reset-execute" disabled class="bg-red-700 disabled:opacity-40 rounded p-2 w-full">Reset Data Seluruh Tim</button><p id="reset-status" role="status" class="text-sm"></p></section></section></section>
 <!-- ========================================================= -->
 <!-- MODULE 2: DAILY REPORT TEKNIS                             -->
 <!-- ========================================================= -->
@@ -1452,6 +1452,25 @@
   function bindUI() {
     bindPerformance();
     $('superadmin-refresh').onclick=()=>runAction(loadSuperAdmin);
+    let resetSnapshot=null, resetBusy=false;
+    const resetUpdate=()=>{$('reset-execute').disabled=resetBusy||!resetSnapshot||resetSnapshot.uid!==currentUser?.id||resetSnapshot.scope!==$('reset-scope').value||$('reset-confirm').value!=='RESET'||currentProfile?.role!=='superadmin';};
+    const resetClear=()=>{resetSnapshot=null;$('reset-confirm').value='';$('reset-counts').textContent='';$('reset-status').textContent='';resetUpdate();};
+    $('reset-scope').onchange=resetClear;$('reset-confirm').oninput=resetUpdate;
+    const resetCall=async(action)=>{
+      if(resetBusy||!currentUser||currentProfile?.role!=='superadmin'||recoveryMode)return;
+      const uid=currentUser.id,scope=$('reset-scope').value;
+      if(action==='execute'&&(!resetSnapshot||resetSnapshot.uid!==uid||resetSnapshot.scope!==scope||$('reset-confirm').value!=='RESET'||!confirm('Hapus data seluruh tim secara permanen?')))return;
+      resetBusy=true;resetUpdate();$('reset-preview').disabled=true;$('reset-scope').disabled=true;
+      try{const {data,error}=await client.functions.invoke('data-reset',{body:{action,scope,confirmation:action==='execute'?'RESET':'',expected:action==='execute'?resetSnapshot.counts:null}});
+        if(error){let detail;try{detail=await error.context?.json();}catch(_){}throw Error(detail?.error||error.message);}
+        if(currentUser?.id!==uid||currentProfile?.role!=='superadmin')return;
+        if(action==='preview'){resetSnapshot={uid,scope,counts:data.counts};$('reset-counts').textContent=JSON.stringify(data.counts,null,2);$('reset-status').textContent='Preview siap. Ketik RESET untuk melanjutkan.';}
+        else{resetClear();$('reset-status').textContent='Reset berhasil: '+JSON.stringify(data.counts)+'. Muat ulang semua perangkat; jangan sinkronkan draft lama.';await loadSuperAdmin();}
+      }catch(e){resetClear();$('reset-status').textContent=e.message;}finally{resetBusy=false;$('reset-preview').disabled=false;$('reset-scope').disabled=false;resetUpdate();}
+    };
+    $('reset-preview').onclick=()=>resetCall('preview');$('reset-execute').onclick=()=>resetCall('execute');
+    $('nav-superadmin').addEventListener('click',resetClear);
+
     const gateAction = async (action) => {
       const buttons = $('gate-form').querySelectorAll('button'); buttons.forEach(b=>b.disabled=true);
       try {
